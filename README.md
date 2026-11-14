@@ -131,6 +131,7 @@ complicated:
 - **Removed:** snake_case method aliases (`rpc.core.add_torrent_url` etc.).
   Use the camelCase names (`rpc.core.addTorrentUrl`).
 - **Removed:** dependencies `camelcase-keys-deep` and `snakecase-keys`.
+- **Removed:** dependency `pako`. Compression uses Node's built-in `zlib`.
 - **Changed:** `prepublishOnly` replaced with `prepare` (`tsc`), so npm
   builds `dist/` when installing from GitHub. `prepare` also runs before
   `npm publish`.

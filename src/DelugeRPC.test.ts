@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 
 import { EventEmitter } from 'events';
 import { Socket } from 'net';
-import * as pako from 'pako';
+import { deflateSync, inflateSync } from 'zlib';
 import { encode, decode } from 'python-rencode';
 import type { RencodableData } from 'python-rencode';
 
@@ -36,7 +36,7 @@ function makeV1Frame(body: Buffer): Buffer {
 
 /** Build the v1 frame a daemon would send as a successful reply to `id`. */
 function makeV1Response(id: number, data: RencodableData): Buffer {
-  return makeV1Frame(Buffer.from(pako.deflate(encode([1, id, data]))));
+  return makeV1Frame(deflateSync(encode([1, id, data])));
 }
 
 /**
@@ -72,7 +72,7 @@ function unwrapV1Frame(frame: Buffer): Buffer {
   expect(frame[0]).toBe(0x01);
   const bodyLength = frame.readUInt32BE(1);
   expect(bodyLength).toBe(frame.length - 5);
-  return Buffer.from(pako.inflate(frame.subarray(5)));
+  return inflateSync(frame.subarray(5));
 }
 
 describe('daemon.login wire frame (protocol v1)', () => {

@@ -2,8 +2,7 @@ import { EventEmitter } from 'events';
 import { Socket } from 'net';
 import { promisify } from 'util';
 import { readFile } from 'fs';
-
-import * as pako from 'pako';
+import { deflateSync, inflateSync } from 'zlib';
 
 import { encode } from 'python-rencode';
 import type { RencodableData } from 'python-rencode';
@@ -265,7 +264,7 @@ export default function DelugeRPC(
         let payload;
         try {
           // Decode payload
-          payload = decode(pako.inflate(buffer.slice(0, currentLength)));
+          payload = decode(inflateSync(buffer.slice(0, currentLength)));
           // Remove parsed data, only if decoding did not fail
           removeBufferBeginning(currentLength);
         } catch (err) {
@@ -304,7 +303,7 @@ export default function DelugeRPC(
         // Report it, drop exactly this packet, and carry on with the next one.
         let payload;
         try {
-          payload = decode(pako.inflate(buffer.slice(5, packetLength)));
+          payload = decode(inflateSync(buffer.slice(5, packetLength)));
         } catch (err) {
           debug('Error decoding packet. Skipping it.');
           debug(err);
@@ -342,7 +341,7 @@ export default function DelugeRPC(
     overrideVersion?: 0 | 1,
   ) {
     // Encode the data as Deluge expects
-    let buff = pako.deflate(encode(data));
+    let buff = deflateSync(encode(data));
 
     if (overrideVersion === undefined) overrideVersion = protocolVersion;
 
