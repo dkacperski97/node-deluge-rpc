@@ -4,12 +4,11 @@ import { promisify } from 'util';
 import { readFile } from 'fs';
 import { deflateSync, inflateSync } from 'zlib';
 
-import { encode } from 'python-rencode';
+import { encode, decode } from 'python-rencode';
 import type { RencodableData } from 'python-rencode';
 
 import nextPowerOfTwo from 'smallest-power-of-two';
 
-import { decode } from './rencode/decode.js';
 import { AllPromises } from './utils/AllPromises.js';
 
 import type {
