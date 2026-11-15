@@ -93,6 +93,56 @@ impersonate a specific Deluge client:
 const rpc = DelugeRPC(socket, { clientVersion: '2.1.1' });
 ```
 
+### Torrent status types
+
+`core.getTorrentStatus` and `core.getTorrentsStatus` return only the fields
+you ask for, typed for the Deluge version you connect to. The version comes
+from the `protocolVersion` option (`0` for Deluge 1.x, the default; `1` for
+Deluge 2.x):
+
+```ts
+const rpc = DelugeRPC(socket, { protocolVersion: 1 });
+
+const { result } = rpc.core.getTorrentsStatus({}, [
+  'name',
+  'state',
+  'progress',
+]);
+const res = await result;
+if (!isRPCError(res)) {
+  for (const [id, t] of Object.entries(res)) {
+    // t: { name: string; state: TorrentStateV1; progress: number }
+  }
+}
+
+rpc.core.getTorrentStatus(id, ['compact']); // type error: Deluge 1.x only
+rpc.core.getTorrentStatus(id, []); // every field
+rpc.core.getTorrentStatus(id, ['name'], { diff: true }); // { name?: string }
+```
+
+If the version is only known at runtime (`ProtocolVersion`), only the fields
+of both versions are allowed.
+
+Fields added by Deluge plugins go in the second type argument. The Label
+plugin's field is built in as `LabelPluginStatusFields`:
+
+```ts
+import DelugeRPC, { type LabelPluginStatusFields } from 'deluge-rpc-socket';
+
+const rpc = DelugeRPC<1, LabelPluginStatusFields & { my_field: number }>(
+  socket,
+  { protocolVersion: 1 },
+);
+rpc.core.getTorrentsStatus({}, ['name', 'label', 'my_field']);
+// { name: string; label?: string; my_field?: number }
+```
+
+Plugin fields are optional in results: Deluge leaves out a field when no
+enabled plugin provides it.
+
+To allow any field name, pass `Record<string, RencodableData>`. Built-in
+fields keep their types.
+
 ### Arguments
 
 All arguments to API functions at any depth can be promises — they are
@@ -132,6 +182,14 @@ complicated:
   Use the camelCase names (`rpc.core.addTorrentUrl`).
 - **Removed:** dependencies `camelcase-keys-deep` and `snakecase-keys`.
 - **Removed:** dependency `pako`. Compression uses Node's built-in `zlib`.
+- **Added:** typed results for `core.getTorrentStatus` and
+  `core.getTorrentsStatus`: only the requested fields, typed for the protocol
+  version, with plugin fields from a new second type argument of `DelugeRPC`.
+  Keys outside the known fields are now a type error. `options` is optional.
+  Field lists match `torrent.py` of Deluge 1.3.15 and 2.0.0–2.2.0.
+- **Changed:** `filterDict` of `core.getTorrentsStatus` accepts a list of
+  values per field (e.g. `{ id: [...] }`), and `state` is checked against the
+  protocol version's states plus `'Active'`.
 - **Changed:** `prepublishOnly` replaced with `prepare` (`tsc`), so npm
   builds `dist/` when installing from GitHub. `prepare` also runs before
   `npm publish`.

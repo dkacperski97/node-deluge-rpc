@@ -18,6 +18,15 @@ import type {
   ArrayAwaitableRencodable,
 } from './utils/Awaitable.js';
 
+import type {
+  PluginStatusFields,
+  ProtocolVersion,
+  StatusKey,
+  TorrentFilter,
+  TorrentStatusOptions,
+  TorrentStatusResult,
+} from './TorrentStatus.js';
+
 import pkg from '../package.json' with { type: 'json' };
 
 export type {
@@ -26,6 +35,8 @@ export type {
   ObjectAwaitableRencodable,
   ArrayAwaitableRencodable,
 } from './utils/Awaitable.js';
+
+export type * from './TorrentStatus.js';
 
 const readFilePromise = promisify(readFile);
 
@@ -77,19 +88,43 @@ export type RequestResult<RPCResponse extends RencodableData = RencodableData> =
   SuccessResult<RPCResponse> | ErrorResult;
 
 /**
- * Deluge ^1.0.0 uses version 0 (default)
- * Deluge ^2.0.0 uses version 1
+ * `T` itself, typed so that the compiler accepts it where `RencodableData` is
+ * required.
+ *
+ * The torrent status result types (`TorrentStatusResult`) are built from
+ * generic mapped types with optional properties (`{ [F in K]?: ... }`,
+ * `Partial<...>`). Every concrete instantiation of them is `RencodableData`:
+ * optional properties are allowed by an index signature since TypeScript 4.2
+ * (microsoft/TypeScript#41921). But that rule only applies to concrete types.
+ * While `V`, `P`, `K` and `D` are still type parameters, the compiler checks an
+ * optional property as `X | undefined`, and `undefined` is not
+ * `RencodableData`, so `RequestResult<TorrentStatusResult<V, P, K, D>>` fails
+ * to type-check. Same in TypeScript 5.9 and 7 (checked up to 7.1.0-dev).
+ *
+ * Inside the true branch of `T extends RencodableData ? T : never` the
+ * compiler knows `T` satisfies the constraint, even for unresolved `T`. For
+ * concrete types this resolves to `T` unchanged. If a status type ever stopped
+ * being `RencodableData` (an `interface`, or a property typed `X | undefined`)
+ * it would silently become `never`; the `Equal` checks in
+ * `TorrentStatus.test.ts` catch that.
  */
-export type ProtocolVersion = 0 | 1;
+type AsRencodable<T> = T extends RencodableData ? T : never;
 
 /**
  * Create an API attached to a specified socket
  *
+ * @typeParam V Protocol version, inferred from `options.protocolVersion`.
+ * Decides which built-in torrent status fields exist.
+ * @typeParam P Torrent status fields added by Deluge plugins, mapping field
+ * name to value type, e.g. `LabelPluginStatusFields`.
  * @param socket Some extension of net.Socket
  * @param options hash of options for this connection
  * @returns A set of functions that match Deluge's API
  */
-export default function DelugeRPC(
+export default function DelugeRPC<
+  V extends ProtocolVersion = 0,
+  P extends PluginStatusFields = {},
+>(
   socket: Socket,
   options: {
     /**
@@ -104,7 +139,7 @@ export default function DelugeRPC(
      * Deluge ^1.0.0 uses version 0 (default)
      * Deluge ^2.0.0 uses version 1
      */
-    protocolVersion?: ProtocolVersion;
+    protocolVersion?: V;
     /**
      * Value sent as the `client_version` kwarg of `daemon.login`.
      *
@@ -543,28 +578,42 @@ export default function DelugeRPC(
       // TODO: Return type
       request('core.resume_torrent', [torrentIds] as ArrayAwaitableRencodable),
 
-    getTorrentStatus: (
+    /**
+     * Status of one torrent, with only the fields named in `keys`, or every
+     * field if `keys` is empty. Deluge returns `{}` for an unknown torrent id.
+     */
+    getTorrentStatus: <
+      K extends StatusKey<V, P> = never,
+      D extends boolean = false,
+    >(
       torrentId: Awaitable<string>,
-      keys: Awaitable<Awaitable<string>[]>,
-      options: Awaitable<{ diff?: Awaitable<boolean> }>,
+      keys: Awaitable<readonly Awaitable<K>[]>,
+      options: Awaitable<TorrentStatusOptions<D>> = {},
     ) =>
-      // TODO: Return type
-      request(
+      request<AsRencodable<TorrentStatusResult<V, P, K, D>>>(
         'core.get_torrent_status',
         [torrentId, keys] as ArrayAwaitableRencodable,
-        options as ObjectAwaitableRencodable | Awaitable<null>,
+        options as ObjectAwaitableRencodable,
       ),
 
-    // TODO: Return type
-    getTorrentsStatus: (
-      filterDict: Awaitable<FlatMap>,
-      keys: Awaitable<Awaitable<string>[]>,
-      options: Awaitable<{ diff?: Awaitable<boolean> }>,
+    /**
+     * Status of every torrent matching `filterDict`, keyed by torrent id,
+     * with only the fields named in `keys`, or every field if `keys` is empty.
+     */
+    getTorrentsStatus: <
+      K extends StatusKey<V, P> = never,
+      D extends boolean = false,
+    >(
+      filterDict: Awaitable<TorrentFilter<V>>,
+      keys: Awaitable<readonly Awaitable<K>[]>,
+      options: Awaitable<TorrentStatusOptions<D>> = {},
     ) =>
-      request(
+      request<{
+        [torrentId: string]: AsRencodable<TorrentStatusResult<V, P, K, D>>;
+      }>(
         'core.get_torrents_status',
         [filterDict, keys] as ArrayAwaitableRencodable,
-        options as ObjectAwaitableRencodable | Awaitable<null>,
+        options as ObjectAwaitableRencodable,
       ),
 
     getFilterTree: (options: {
